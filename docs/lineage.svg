@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="242" viewBox="0 0 840 242" role="img" aria-labelledby="title desc">
+  <title id="title">Offline micro-batch analysis</title>
+  <desc id="desc">The analyzer combines Spark progress events, checkpoint identity and commit logs to report Kafka ranges and Parquet file sets for each observed batch.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0L6 3L0 6Z" fill="#62788f"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 16px; fill: #182b40 }
+      .label { font-size: 12px; font-weight: 700; fill: #465e73; letter-spacing: 1.5px }
+      .main { font-weight: 600 }
+      .sub { font-size: 14px; fill: #465e73 }
+      .line { fill: none; stroke: #62788f; stroke-width: 1.6 }
+      .icon { stroke: #1266ac; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; fill: none }
+    </style>
+  </defs>
+  <rect x=".5" y=".5" width="839" height="241" rx="12" fill="#f6f8fa" stroke="#d1d9e0"/>
+  <text class="label" x="22" y="29">SPARK CAPTURE</text>
+  <text class="label" x="318" y="29">OFFLINE ANALYSIS</text>
+  <text class="label" x="606" y="29">BATCH REPORT</text>
+  <g fill="#fff" stroke="#cdd8e3">
+    <rect x="22" y="47" width="225" height="48" rx="7"/>
+    <rect x="22" y="109" width="225" height="48" rx="7"/>
+    <rect x="22" y="171" width="225" height="48" rx="7"/>
+  </g>
+  <g class="icon">
+    <path d="M37 72h5l4-9 5 16 4-7h4"/>
+    <rect x="39" y="124" width="18" height="18" rx="3"/>
+    <path d="m43 133 4 4 6-8M40 186h15v19H40zM44 191h7m-7 4h7m-7 4h4"/>
+  </g>
+  <text x="71" y="77">Progress events</text>
+  <text x="71" y="139">Checkpoint metadata</text>
+  <text x="71" y="201">File-sink commits</text>
+  <path class="line" d="M247 71h23q9 0 9 9v106q0 9-9 9h-23"/>
+  <path class="line" d="M247 133h65" marker-end="url(#arrow)"/>
+  <rect x="318" y="78" width="218" height="110" rx="9" fill="#e5f1ff" stroke="#87b8ef"/>
+  <g text-anchor="middle">
+    <text class="main" x="427" y="113">Match query and sink</text>
+    <path d="M346 128h162" stroke="#adcbea"/>
+    <text x="427" y="157">Group by batch ID</text>
+  </g>
+  <g class="line">
+    <path d="M536 133h31"/>
+    <path d="M567 133V97q0-9 9-9h24" marker-end="url(#arrow)"/>
+    <path d="M567 133v36q0 9 9 9h24" marker-end="url(#arrow)"/>
+  </g>
+  <g fill="#fff" stroke="#cdd8e3">
+    <rect x="606" y="53" width="212" height="70" rx="7"/>
+    <rect x="606" y="143" width="212" height="70" rx="7"/>
+  </g>
+  <path d="M607 66v44" stroke="#167768" stroke-width="3"/>
+  <path d="M607 156v44" stroke="#98631b" stroke-width="3"/>
+  <text class="main" x="623" y="81">Kafka ranges</text>
+  <text class="sub" x="623" y="103">Topic, partition, offsets</text>
+  <text class="main" x="623" y="171">Parquet files</text>
+  <text class="sub" x="623" y="193">Paths or evidence gaps</text>
+</svg>

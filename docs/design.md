@@ -23,8 +23,8 @@ with explicit evidence and gaps. See https://openlineage.io/docs/guides/spark/.
 - Source offsets are a range with an inclusive start and exclusive end. An
   absent start is unknown. A verified file set can coexist with unknown
   offsets. Report those uncertainties separately.
-- Phase one is an offline CLI and deterministic JSON. A live Kafka consumer
-  and OpenLineage export can be evaluated after the offline contract is proven.
+- The CLI produces deterministic JSON offline. A live Kafka consumer
+  and OpenLineage export are outside the current scope.
 
 ## Reading gaps
 
@@ -47,3 +47,32 @@ The lab validates exact offset bounds by reading both partitions back from
 Parquet. Its bounded, synthetic input has a known contiguous offset sequence
 with one row per offset and no filters. Production Kafka logs may have
 offset gaps. The core analyzer does not impose that test-only assumption.
+
+## Input limits
+
+The analyzer holds the report in memory. By default it processes up to
+10,000 progress observations. An optional final argument to `analyze`
+sets the observation limit. It does not change the byte limits.
+
+| Input | Limit |
+| --- | ---: |
+| Progress export | 64 MiB |
+| Checkpoint metadata | 8 KiB |
+| Individual manifest | 4 MiB |
+| Total manifest data read | 64 MiB |
+| Report for `trace` or `inspect` | 128 MiB |
+
+A manifest over the individual or remaining byte budget produces
+`manifest_byte_limit` for that batch. The analyzer can still report
+its Kafka ranges. Batch IDs and offsets appear as decimal strings in the
+report. Export integers above the exact IEEE-754 range as decimal strings
+to avoid precision loss.
+
+## Project history
+
+The original 2025 prototype consumed log messages from Kafka and correlated
+Spark progress with HDFS writes. A run can span many batches, so a run ID
+alone cannot establish which batch committed a file. The current analyzer
+uses the checkpoint query ID, batch ID and retained file-sink commits.
+The first two commits in this distribution contain selected, sanitized
+excerpts from the prototype with their original dates and attribution.
