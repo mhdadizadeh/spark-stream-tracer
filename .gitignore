@@ -6,3 +6,9 @@ project/target/
 artifacts/
 *.log
 __pycache__/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

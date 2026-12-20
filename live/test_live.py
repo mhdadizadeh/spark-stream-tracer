@@ -108,3 +108,43 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.store.observed_writes(), [
             dict(queryId=Q, runId=R, file="hdfs://example.test/warehouse/part-1.orc")])
         self.assertEqual(self.store.snapshots(), [])
+
+    def test_bind_source_uses_cluster_and_topic_roles_before_resume(self):
+        self.store.bind_source("cluster-a", ["logs"], ["evidence"])
+        self.send(10, self.signal("commit"))
+        with Store(self.path) as reopened:
+            reopened.bind_source("cluster-a", ["logs", "logs"], ["evidence"])
+            self.assertEqual(reopened.offset("logs", 0), 11)
+            for identity in [("cluster-b", ["logs"], ["evidence"]),
+                             ("cluster-a", ["logs", "different"], ["evidence"]),
+                             ("cluster-a", ["evidence"], ["logs"])]:
+                with self.assertRaisesRegex(ValueError, "different Kafka source"):
+                    reopened.bind_source(*identity)
+            self.assertEqual(reopened.offset("logs", 0), 11)
+
+    def test_unbound_nonempty_database_cannot_be_adopted(self):
+        self.send(8, self.signal("commit"))
+        with self.assertRaisesRegex(ValueError, "no Kafka source identity"):
+            self.store.bind_source("cluster-a", ["logs"], [])
+
+    def test_unknown_cluster_cannot_be_bound(self):
+        with self.assertRaisesRegex(ValueError, "cluster ID"):
+            self.store.bind_source(None, ["logs"], [])
+
+    def test_read_only_report_cannot_create_or_mutate_a_database(self):
+        import subprocess
+        import sys
+        missing = self.path.with_name("missing.sqlite3")
+        cmd = [sys.executable, "-B", "-m", "live.tracer", "report", "--db"]
+        failed = subprocess.run(cmd + [str(missing)], capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("does not exist", failed.stderr)
+        self.assertNotIn("Traceback", failed.stderr)
+        self.assertFalse(missing.exists())
+        self.send(0, self.signal("commit"))
+        read = subprocess.run(cmd + [str(self.path)], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(read.stdout)[0]["status"], "committed")
+        with Store(self.path, read_only=True) as snapshot:
+            import sqlite3
+            with self.assertRaisesRegex(sqlite3.OperationalError, "readonly"):
+                snapshot.ingest("logs", 0, 1, self.signal("commit").encode())

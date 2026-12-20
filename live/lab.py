@@ -49,9 +49,11 @@ def main():
         return producer.send(topic, payload.encode(), partition=partition).get(timeout=15)
 
     def reports():
+        if not database.is_file():
+            return {}
         from live.tracer import Store
         from contextlib import closing
-        with closing(Store(database)) as store:
+        with closing(Store(database, read_only=True)) as store:
             return {(r["queryId"], r["batchId"]): r for r in store.snapshots()}
 
     def launch(label, fail=False):
@@ -143,7 +145,7 @@ def main():
         def consumed():
             from contextlib import closing
             from live.tracer import Store
-            with closing(Store(database)) as store:
+            with closing(Store(database, read_only=True)) as store:
                 return (store.offset(last.topic, last.partition) or 0) > last.offset
 
         wait(consumed)
@@ -154,7 +156,7 @@ def main():
         assert len(rows[(failed_id, "0")]["attempts"]) == 2
         from contextlib import closing
         from live.tracer import Store
-        with closing(Store(database)) as store:
+        with closing(Store(database, read_only=True)) as store:
             moves = store.observed_writes()
         assert {m["file"] for m in moves if m["runId"] == failed_run} == {f.as_uri() for f in orphans}
         ranges = rows[(failed_id, "0")]["attempts"]

@@ -125,10 +125,18 @@ def summarize(query, batch, events):
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, read_only=False):
+        if read_only:
+            path = Path(path).resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"database does not exist: {path}")
+            self.conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            return
         self.conn = sqlite3.connect(path)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript("""
+            CREATE TABLE IF NOT EXISTS kafka_source(
+                singleton INTEGER PRIMARY KEY CHECK(singleton = 1), identity TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS cursor(topic TEXT, part INTEGER, next INTEGER,
                                                PRIMARY KEY(topic, part));
             CREATE TABLE IF NOT EXISTS observed(query TEXT, run TEXT, file TEXT,
@@ -139,6 +147,31 @@ class Store:
 
     def close(self):
         self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
+
+    def bind_source(self, cluster_id, log_topics, manifest_topics):
+        if not cluster_id:
+            raise ValueError("Kafka metadata did not include a cluster ID")
+        identity = canonical(dict(cluster=cluster_id, logs=sorted(set(log_topics)),
+                                  manifests=sorted(set(manifest_topics))))
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            row = self.conn.execute("SELECT identity FROM kafka_source WHERE singleton=1").fetchone()
+            if row:
+                if row[0] != identity:
+                    raise ValueError("database belongs to a different Kafka source; use a separate database")
+                return
+            used = self.conn.execute(
+                "SELECT 1 FROM cursor UNION ALL SELECT 1 FROM events UNION ALL SELECT 1 FROM observed LIMIT 1"
+            ).fetchone()
+            if used:
+                raise ValueError("database has no Kafka source identity; keep it for reports and use a new database")
+            self.conn.execute("INSERT INTO kafka_source VALUES(1,?)", (identity,))
 
     def offset(self, topic, partition):
         row = self.conn.execute("SELECT next FROM cursor WHERE topic=? AND part=?",
@@ -197,6 +230,9 @@ def consume(args, store):
             if not numbers:
                 raise RuntimeError(f"no Kafka partitions found for {topic}")
             partitions.extend(TopicPartition(topic, p) for p in sorted(numbers))
+        # kafka-python 2.2.15 stores the cluster ID from the same consumer's Metadata response.
+        # Reading it here ties the saved offsets to the connection that will consume them.
+        store.bind_source(consumer._client.cluster.cluster_id, args.topic, trusted)
         consumer.assign(partitions)
         earliest = consumer.beginning_offsets(partitions)
         latest = consumer.end_offsets(partitions)
@@ -227,16 +263,22 @@ def main():
     report.add_argument("--observed-writes", action="store_true")
     args = parser.parse_args()
     if args.mode == "report":
-        with closing(Store(args.db)) as store:
-            print(json.dumps(store.observed_writes() if args.observed_writes else store.snapshots(), indent=2))
+        try:
+            with Store(args.db, read_only=True) as store:
+                rows = store.observed_writes() if args.observed_writes else store.snapshots()
+                print(json.dumps(rows, indent=2))
+        except (FileNotFoundError, sqlite3.Error) as error:
+            parser.error(str(error))
     else:
         with Path(str(args.db) + ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with closing(Store(args.db)) as store:
-                try:
+            try:
+                with Store(args.db) as store:
                     consume(args, store)
-                except KeyboardInterrupt:
-                    pass
+            except KeyboardInterrupt:
+                pass
+            except (ValueError, RuntimeError) as error:
+                parser.error(str(error))
 
 
 if __name__ == "__main__":
