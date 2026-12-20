@@ -22,7 +22,7 @@ object Report {
       "endExclusive" -> end.fold[ujson.Value](ujson.Null)(n => ujson.Str(n.toString))
     )
   }
-  private case class Batch(runs: Set[String], offsets: Vector[Offset], conflict: Boolean)
+  private case class Batch(runs: Set[String], offsets: Vector[Offset], sourceCount: Int, conflict: Boolean)
 
   private def uuid(s: String): String = {
     val parsed = UUID.fromString(s).toString
@@ -122,10 +122,12 @@ object Report {
         // Spark can reuse the previous batch ID to report an idle trigger.
         if (long(event("numInputRows")) > 0) {
           val offsets = sources(event)
+          val sourceCount = event("sources").arr.size
           val batch = batches.get(batchId) match {
             case Some(previous) =>
-              previous.copy(runs = previous.runs + run, conflict = previous.conflict || previous.offsets != offsets)
-            case None => Batch(Set(run), offsets, conflict = false)
+              previous.copy(runs = previous.runs + run, conflict = previous.conflict || previous.offsets != offsets ||
+                previous.sourceCount != sourceCount)
+            case None => Batch(Set(run), offsets, sourceCount, conflict = false)
           }
           batches.update(batchId, batch)
         }
@@ -140,12 +142,19 @@ object Report {
       }
     }
 
-    val records = batches.toVector.sortBy(_._1).map { case (id, batch) =>
+    val ordered = batches.toVector.sortBy(_._1)
+    // Only gaps bounded by observed IDs are knowable from a partial capture.
+    val gaps = ordered.iterator.map(_._1).sliding(2).collect {
+      case Seq(left, right) if right - left > 1 =>
+        ujson.Obj("first" -> (left + 1).toString, "last" -> (right - 1).toString)
+    }
+    val records = ordered.map { case (id, batch) =>
       val (files, evidence) = inspectManifest(root, manifest(id))
       val offsets = if (batch.conflict) Vector.empty else batch.offsets
       val offsetEvidence =
         if (batch.conflict) "conflict"
-        else if (offsets.isEmpty || offsets.exists(o => o.start.isEmpty || o.end.isEmpty)) "partial"
+        else if (offsets.isEmpty || offsets.map(_.source).distinct.size < batch.sourceCount ||
+          offsets.exists(o => o.start.isEmpty || o.end.isEmpty)) "partial"
         else "observed"
       ujson.Obj(
         "batchId" -> id.toString,
@@ -158,6 +167,6 @@ object Report {
       )
     }
     ujson.Obj("schemaVersion" -> 1, "queryId" -> expectedQuery, "sink" -> root.toASCIIString,
-      "batches" -> ujson.Arr.from(records))
+      "unobservedBatchRanges" -> ujson.Arr.from(gaps), "batches" -> ujson.Arr.from(records))
   }
 }

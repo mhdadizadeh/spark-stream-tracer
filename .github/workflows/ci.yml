@@ -14,6 +14,8 @@ jobs:
           cache: sbt
       - uses: sbt/setup-sbt@v1
       - run: sbt test assembly
+      - run: python3 -m unittest discover -s lab
+      - run: python3 -m unittest discover -s tools
       - run: python3 tools/fixture.py /tmp/lineage-example
       - run: |
           java -jar target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar analyze \

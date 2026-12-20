@@ -7,3 +7,6 @@
 - Report missing and conflicting evidence with stable batch-level JSON.
 - Inspect a batch or trace an exact file URI from a saved report.
 - Include a synthetic demo, reproducible benchmark and Kafka/Spark/HDFS lab.
+- Surface unobserved batch ranges and mark incomplete multi-source offsets.
+- Exercise driver recovery and file-sink compaction with an isolated lab.
+- Validate exact partition boundaries and benchmark wider capture shapes.

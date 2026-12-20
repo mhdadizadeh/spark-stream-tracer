@@ -97,4 +97,38 @@ class ReportSpec extends AnyFunSuite {
     assert(ranges.map(_("partition").num).toVector == Vector(0.0, 2.0, 0.0))
     assert(ranges(1)("startInclusive") == ujson.Null)
   }
+
+  test("reports unobserved batch ranges without fabricating records or assuming a zero start") {
+    val result = report(progress(batch = 8), progress(batch = 3), progress(batch = 4))(_ => commit(path))
+    assert(result("batches").arr.map(_("batchId").str).toVector == Vector("3", "4", "8"))
+    assert(result("unobservedBatchRanges") == ujson.Arr(
+      ujson.Obj("first" -> "5", "last" -> "7")))
+  }
+
+  test("does not claim complete offsets for a Kafka source with no boundaries") {
+    val event = ujson.read(progress())
+    event("sources").arr += ujson.Obj("description" -> "KafkaV2[Subscribe[other]]",
+      "startOffset" -> ujson.Null, "endOffset" -> ujson.Null)
+    val batch = report(ujson.write(event))(_ => commit(path))("batches")(0)
+    assert(batch("offsetEvidence").str == "partial")
+  }
+
+  test("distinguishes missing and damaged manifests from an empty commit") {
+    val result = report(progress(), progress(batch = 2), progress(batch = 3)) {
+      case 1 => SourceManifest.Missing
+      case 2 => SourceManifest.Exact(Vector("v1", "{"))
+      case _ => SourceManifest.Exact(Vector("v1"))
+    }
+    assert(result("batches").arr.map(_("fileEvidenceReason").str).toVector ==
+      Vector("missing_manifest", "invalid_manifest", "file_sink_commit"))
+  }
+
+  test("preserves exact decimal strings and refuses an unsafe numeric offset") {
+    val event = ujson.read(progress())
+    event("sources")(0)("endOffset")("events")("0") = "9007199254740993"
+    val batch = report(ujson.write(event))(_ => commit(path))("batches")(0)
+    assert(batch("sources")(0)("endExclusive").str == "9007199254740993")
+    event("sources")(0)("endOffset")("events")("0") = ujson.Num(9007199254740992d)
+    intercept[IllegalArgumentException](report(ujson.write(event))(_ => commit(path)))
+  }
 }

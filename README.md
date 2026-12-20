@@ -1,35 +1,70 @@
 # Spark Streaming Lineage
 
-Trace a Spark Structured Streaming micro-batch from Kafka offset ranges to the
-Parquet files recorded by Spark's built-in file sink. Analyze a captured run
-locally with a Scala CLI and inspect the evidence behind each batch.
+Which Kafka offsets did Spark consume when it wrote a particular Parquet file?
+This Scala CLI reconstructs **micro-batch lineage** from a saved Spark
+Structured Streaming capture. It runs offline. It reports the input ranges
+and the committed files of the batch that wrote the file. It cannot tell
+which records went into each individual file.
 
-```text
-Spark progress NDJSON ─────┐
-Checkpoint query identity ├──► Offline analyzer ──► JSON report by batch
-File-sink commit metadata ┘
+```mermaid
+flowchart LR
+  K[Kafka partitions] --> S[Spark Structured Streaming]
+  S --> P[Parquet files]
+  S --> L[Progress events]
+  S --> C[Checkpoint metadata]
+  S --> M[File sink commit log]
+  subgraph Offline analysis
+    L --> A[Match query, sink and batch]
+    C --> A
+    M --> A
+    A --> R[JSON evidence report]
+    R --> T[Trace a file]
+    R --> I[Inspect a batch]
+  end
 ```
 
-## Quick start
+## Try a file investigation
 
-Build with sbt and a JDK, then use Python 3 to generate a synthetic example.
+Use sbt, a JDK and Python 3. The example creates synthetic metadata locally.
+The first build downloads dependencies.
 
 ```sh
 sbt test assembly
-python3 tools/fixture.py /tmp/lineage-example
-java -jar target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar analyze \
-  /tmp/lineage-example/progress.ndjson /tmp/lineage-example/checkpoint.json \
-  /tmp/lineage-example/metadata hdfs://example.test/events > /tmp/lineage-report.json
-python3 tools/fixture.py /tmp/lineage-example --verify /tmp/lineage-report.json
+jar=target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar
+demo=$(mktemp -d)
+python3 tools/fixture.py "$demo"
+java -jar "$jar" analyze "$demo/progress.ndjson" "$demo/checkpoint.json" \
+  "$demo/metadata" hdfs://example.test/events > "$demo/report.json"
+python3 tools/fixture.py "$demo" --verify "$demo/report.json"
+java -jar "$jar" trace "$demo/report.json" hdfs://example.test/events/part-000001.parquet
+java -jar "$jar" inspect "$demo/report.json" 1
 ```
 
-Each report contains a stable query ID and the batches in ascending order.
-For every batch the report lists observed run IDs, source indexes and Kafka
-topic/partition offset ranges, and committed file paths when available.
-Integers that identify batches or offsets are emitted as decimal strings.
-Use `inspect REPORT_JSON BATCH_ID` to select a batch, or
-`trace REPORT_JSON FILE_URI` to find the batches that list a particular
-committed file. Both commands return an empty batch list when no match exists.
+Both lookups return batch 1. Its input covers offsets 10 through 19 on
+partition 0. Here is an excerpt from the CLI output.
+
+```json
+{
+  "batchId": "1",
+  "offsetEvidence": "observed",
+  "sources": [
+    {
+      "sourceIndex": 0,
+      "topic": "events",
+      "partition": 0,
+      "startInclusive": "10",
+      "endExclusive": "20"
+    }
+  ],
+  "fileEvidence": "verified",
+  "fileEvidenceReason": "file_sink_commit",
+  "files": ["hdfs://example.test/events/part-000001.parquet"]
+}
+```
+
+For a real Spark example with synthetic records, see the
+[recovery walkthrough](docs/recovery.md). Run the [integration lab](lab/README.md)
+to reproduce a driver failure and compare the report with physical Parquet files.
 
 ## Analyze a captured run
 
@@ -37,39 +72,38 @@ committed file. Both commands return an empty batch list when no match exists.
 2. Copy the file named `metadata` from that query's checkpoint.
 3. Copy the `_spark_metadata` directory from the matching built-in Parquet
    file sink. Use a completed capture and retain the original file names.
-4. Pass the original sink URI, as reported by Spark in the progress event.
-   The analyzer expects these three inputs to come from the same query and sink.
-5. Inspect `offsetEvidence`, `fileEvidence` and `fileEvidenceReason` before using
-   the corresponding ranges or files. An optional final argument controls the
-   maximum number of progress observations. The default is 10,000. A capture
-   can contain up to 64 MiB of progress and 64 MiB of manifests, with a 4 MiB
-   limit for any individual manifest.
+4. Supply the original sink URI exactly as reported by Spark. Ensure the three
+   inputs belong together. File manifests alone cannot establish query identity.
+5. Check `unobservedBatchRanges`, `offsetEvidence`, `fileEvidence` and
+   `fileEvidenceReason` before using a result. Batch IDs and offsets are
+   decimal strings. The query ID is stable across checkpoint restarts.
 
-## Evidence and limits
+## Troubleshooting
 
-- A per-batch Spark commit manifest can verify the set of output files. This is
-  batch-level lineage. A specific record's destination file is outside the
-  contract.
-- Cumulative `.compact` logs, missing logs, malformed records and other
-  sources/sinks have explicit handling. Only retained per-batch manifests
-  support verified associations. An empty verified manifest is valid.
-- Kafka ranges are start-inclusive and end-exclusive. A missing boundary
-  remains unknown. Observations with conflicting ranges are reported without a
-  chosen range. Idle zero-input progress does not create a lineage record.
-- Inputs are local exports. The CLI does not need connectivity to Spark,
-  Kafka, or HDFS while analyzing a capture.
-- The accepted snapshot format is based on Spark 3.5's progress events and
-  version 1 file-sink metadata. An unsupported event fails with a diagnostic.
-  JSON numeric offsets outside the exact IEEE-754 integer range must be
-  exported as decimal strings.
+| Observation | Interpretation and next step |
+| --- | --- |
+| An exact file URI returns no batches | Check the sink URI and manifest coverage. A lookup miss cannot establish that the file was never written. |
+| A range starts at `null` | Spark omitted the boundary. Keep it unknown until another trusted source establishes it. |
+| A range is marked `conflict` | Multiple observations disagree. Check the original progress events for that batch. |
+| A file set is marked `compacted_manifest` | The cumulative snapshot cannot prove which files this batch wrote. Look for an archived per-batch manifest. |
+| There is a gap between reported batch IDs | Inspect the listener export for missing events and check for zero-input triggers. A gap alone does not establish data loss. |
 
-See [the design notes](docs/design.md) for the evidence model and ecosystem.
-The original project began as a Kafka consumer for Spark and HDFS logs. The
-public history preserves the dates and attribution of its two original
-development snapshots while including only source excerpts cleared for
-publication. The offline analyzer is the current supported release.
+## Scope
 
-## Contributing
+The analyzer expects Spark progress and version 1 file-sink metadata, with
+Kafka sources and a built-in file sink. It checks paths in the manifest
+without contacting the cluster or checking the continued existence of files.
+The capture must fit in memory. Default limits are 10,000 progress observations,
+64 MiB each of progress and manifest data, and 4 MiB per manifest. An optional
+final argument to `analyze` overrides the observation count. Lookups accept
+reports up to 128 MiB. Export offsets above the exact IEEE-754 integer range
+as decimal strings.
+
+Read the [evidence model](docs/design.md), [benchmark](docs/benchmark.md)
+and [compatibility results](lab/README.md). The project began as a Kafka
+consumer for Spark and HDFS logs. The sanitized history preserves the dates
+and attribution of two early development snapshots with selected source
+excerpts. The offline analyzer is the supported release.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 Licensed under [Apache License 2.0](LICENSE).
