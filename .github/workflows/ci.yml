@@ -1,0 +1,22 @@
+name: Build and verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - run: sbt test assembly
+      - run: python3 tools/fixture.py /tmp/lineage-example
+      - run: |
+          java -jar target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar analyze \
+            /tmp/lineage-example/progress.ndjson /tmp/lineage-example/checkpoint.json \
+            /tmp/lineage-example/metadata hdfs://example.test/events > /tmp/lineage-report.json
+          python3 tools/fixture.py /tmp/lineage-example --verify /tmp/lineage-report.json
