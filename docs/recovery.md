@@ -13,7 +13,7 @@ following command selects a physical file from the independent Parquet
 readback, then asks the CLI to locate its originating batch.
 
 ```sh
-jar=target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar
+jar=target/scala-2.12/spark-stream-tracer-assembly-0.1.0.jar
 file=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["5"][0]["file"])' "$capture/truth.json")
 java -jar "$jar" trace "$capture/report.json" "$file"
 java -jar "$jar" inspect "$capture/report.json" 5

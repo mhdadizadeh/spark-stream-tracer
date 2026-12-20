@@ -2,7 +2,7 @@ ThisBuild / scalaVersion := "2.12.20"
 ThisBuild / version := "0.1.0"
 ThisBuild / organization := "io.github.mhdadizadeh"
 
-name := "spark-streaming-lineage"
+name := "spark-stream-tracer"
 Compile / mainClass := Some("lineage.Main")
 libraryDependencies ++= Seq(
   "com.lihaoyi" %% "ujson" % "3.3.1",

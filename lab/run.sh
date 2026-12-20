@@ -71,8 +71,8 @@ submit crash > "$root/crash.log" 2>&1 || rc=$?
 [[ $rc == 73 && -f "$root/halt-requested" ]] || { echo "Unexpected crash status $rc"; exit 1; }
 echo "Driver halted after batch 4 (exit 73). Recovering from checkpoint."
 submit recover > "$root/recover.log" 2>&1
-java -jar target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar analyze \
+java -jar target/scala-2.12/spark-stream-tracer-assembly-0.1.0.jar analyze \
   "$root/progress.ndjson" "$root/checkpoint.json" "$root/metadata" "$(cat "$root/sink.txt")" \
   > "$root/report.json"
 python3 lab/spark_lab.py verify "$root"
-python3 lab/replay.py "$root" target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar
+python3 lab/replay.py "$root" target/scala-2.12/spark-stream-tracer-assembly-0.1.0.jar

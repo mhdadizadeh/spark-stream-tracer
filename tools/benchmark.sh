@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
-jar=target/scala-2.12/spark-streaming-lineage-assembly-0.1.0.jar
+jar=target/scala-2.12/spark-stream-tracer-assembly-0.1.0.jar
 echo "batches,partitions,files,progress_bytes,manifest_bytes,report_bytes,run,seconds,rss_kib"
 while read -r batches partitions files; do
   dir="$root/$batches-$partitions-$files"

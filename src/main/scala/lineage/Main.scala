@@ -5,9 +5,9 @@ import java.nio.file.{Files, Path, Paths}
 
 object Main {
   private val Usage = Vector(
-    "spark-streaming-lineage analyze PROGRESS_NDJSON CHECKPOINT_METADATA SINK_METADATA_DIR SINK_URI [MAX_OBSERVATIONS]",
-    "spark-streaming-lineage inspect REPORT_JSON BATCH_ID",
-    "spark-streaming-lineage trace REPORT_JSON FILE_URI"
+    "spark-stream-tracer analyze PROGRESS_NDJSON CHECKPOINT_METADATA SINK_METADATA_DIR SINK_URI [MAX_OBSERVATIONS]",
+    "spark-stream-tracer inspect REPORT_JSON BATCH_ID",
+    "spark-stream-tracer trace REPORT_JSON FILE_URI"
   ).mkString("Usage:\n  ", "\n  ", "")
   private val MaxReportBytes = 128L * 1024 * 1024
   private val MaxProgressBytes = 64L * 1024 * 1024
